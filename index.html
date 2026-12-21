@@ -39,22 +39,22 @@ a{color:#a9ff74}
 <header><div class="brand">STANLEY FOOTBALL <small>PSX</small></div></header>
 <main id="home">
 <h1>Seu futebol.<br>Seu controle.</h1>
-<p>Importe uma cÃ³pia autorizada de um jogo de PlayStation para jogar localmente no navegador.</p>
+<p>Importe uma c&#243;pia autorizada de um jogo de PlayStation para jogar localmente no navegador.</p>
 <div class="card">
 <label for="rom">Arquivo do jogo</label>
 <input id="rom" type="file" accept=".chd,.pbp,.iso,.bin,.zip">
-<div class="note" id="romInfo">Para jogos BIN/CUE, use um ZIP contendo os arquivos correspondentes. CHD e PBP dependem do nÃºcleo.</div>
+<div class="note" id="romInfo">Para jogos BIN/CUE, use um ZIP contendo os arquivos correspondentes. CHD e PBP dependem do n&#250;cleo.</div>
 <label for="bios">BIOS do seu console (BIN)</label>
 <input id="bios" type="file" accept=".bin">
-<div class="note">Use uma BIOS obtida do seu prÃ³prio console. NecessÃ¡ria para alguns jogos/nÃºcleos.</div>
-<label for="core">NÃºcleo de emulaÃ§Ã£o</label>
-<select id="core"><option value="pcsx_rearmed">PCSX-ReARMed â teste de desempenho</option><option value="mednafen_psx_hw">Beetle PSX HW â teste de opÃ§Ãµes grÃ¡ficas</option></select>
+<div class="note">Use uma BIOS obtida do seu pr&#243;prio console. Necess&#225;ria para alguns jogos/n&#250;cleos.</div>
+<label for="core">N&#250;cleo de emula&#231;&#227;o</label>
+<select id="core"><option value="pcsx_rearmed">PCSX-ReARMed &#8212; teste de desempenho</option><option value="mednafen_psx_hw">Beetle PSX HW &#8212; teste de op&#231;&#245;es gr&#225;ficas</option></select>
 <label for="controls">Controles</label>
-<select id="controls"><option value="football">Futebol â layout experimental</option><option value="original">PS1 â layout original</option></select>
+<select id="controls"><option value="football">Futebol &#8212; layout experimental</option><option value="original">PS1 &#8212; layout original</option></select>
 <button class="launch" id="launch" disabled>JOGAR</button>
 <p id="status" role="status"></p>
 </div>
-<p class="note">V0.1 â¢ Usa <a href="https://emulatorjs.org/" target="_blank" rel="noopener">EmulatorJS</a> e seus nÃºcleos PS1. NÃ£o inclui jogos nem BIOS. Os arquivos selecionados ficam no navegador e nÃ£o sÃ£o enviados a um servidor. O nÃºcleo Ã© carregado do CDN oficial; internet necessÃ¡ria no carregamento.</p>
+<p class="note">V0.1.1 &#8226; Usa <a href="https://emulatorjs.org/" target="_blank" rel="noopener">EmulatorJS</a> e seus n&#250;cleos PS1. N&#227;o inclui jogos nem BIOS. Os arquivos selecionados ficam no navegador e n&#227;o s&#227;o enviados a um servidor. O n&#250;cleo &#233; carregado do CDN oficial; internet necess&#225;ria no carregamento.</p>
 </main>
 <section id="session">
 <div id="bar"><span id="sessionStatus">Inicializando...</span><button id="full">Expandir</button><button id="exit">Sair</button></div>
@@ -71,8 +71,8 @@ const allowed = /\.(chd|pbp|iso|bin|zip)$/i;
 $("rom").addEventListener("change",()=>{
  const f=$("rom").files[0];
  $("launch").disabled=!f||!allowed.test(f.name);
- $("status").textContent=f&&!allowed.test(f.name)?"Formato nÃ£o aceito. Selecione um jogo PS1.":"";
- if(f) $("romInfo").textContent=f.name+" â¢ "+mb(f.size);
+ $("status").textContent=f&&!allowed.test(f.name)?"Formato n\u00e3o aceito. Selecione um jogo PS1.":"";
+ if(f) $("romInfo").textContent=f.name+" \u2022 "+mb(f.size);
 });
 function btn(text,id,location,left,top,input_value){
  return {type:"button",text,id,location,left,top,input_value,fontSize:10,bold:true};
@@ -80,10 +80,10 @@ function btn(text,id,location,left,top,input_value){
 function footballLayout(){
  return [
  {type:"zone",location:"left",left:"50%",top:"50%",joystickInput:false,inputValues:[4,5,6,7],color:"#a9ff74"},
- btn("ENFIAR â³","through","right",40,0,9),
- btn("CHUTAR â¡","shoot","right",0,40,1),
- btn("CRUZAR â","cross","right",80,40,8),
- btn("PASSE Ã","pass","right",40,80,0),
+ btn("ENFIAR \u25b3","through","right",40,0,9),
+ btn("CHUTAR \u25a1","shoot","right",0,40,1),
+ btn("CRUZAR \u25cb","cross","right",80,40,8),
+ btn("PASSE \u00d7","pass","right",40,80,0),
  btn("TROCAR L1","change","top",0,0,10),
  {type:"button",text:"CORRER R1",id:"run",location:"top",right:0,top:0,input_value:11,fontSize:10,bold:true},
  {type:"button",text:"L2",id:"l2",location:"left",left:0,top:0,input_value:12,fontSize:12},
@@ -116,10 +116,10 @@ $("launch").onclick=()=>{
  window.EJS_startOnLoaded=false;
  window.EJS_threads=false;
  if($("controls").value==="football")window.EJS_VirtualGamepadSettings=footballLayout();
- window.EJS_onGameStart=()=>{$("sessionStatus").textContent=rom.name+" â¢ "+window.EJS_core};
+ window.EJS_onGameStart=()=>{$("sessionStatus").textContent=rom.name+" \u2022 "+window.EJS_core};
  const script=document.createElement("script");
  script.src=cdn+"loader.js";
- script.onerror=()=>{$("sessionStatus").textContent="Erro ao carregar o nÃºcleo. Verifique a conexÃ£o e tente novamente."};
+ script.onerror=()=>{$("sessionStatus").textContent="Erro ao carregar o n\u00facleo. Verifique a conex\u00e3o e tente novamente."};
  document.body.appendChild(script);
 };
 $("exit").onclick=()=>{if(confirm("Voltar? Salve sua partida antes de sair."))location.reload()};
