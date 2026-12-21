@@ -49,12 +49,15 @@ a{color:#a9ff74}
 <div class="note">Use uma BIOS obtida do seu pr&#243;prio console. Necess&#225;ria para alguns jogos/n&#250;cleos.</div>
 <label for="core">N&#250;cleo de emula&#231;&#227;o</label>
 <select id="core"><option value="pcsx_rearmed">PCSX-ReARMed &#8212; teste de desempenho</option><option value="mednafen_psx_hw">Beetle PSX HW &#8212; teste de op&#231;&#245;es gr&#225;ficas</option></select>
+<label for="quality">Qualidade grafica (PCSX-ReARMed)</label>
+<select id="quality"><option value="native">Desempenho - resolucao original</option><option value="enhanced">Qualidade - resolucao aprimorada 2x (experimental)</option></select>
+<div class="note">VSync desligado por padrao. O modo 2x depende do suporte do nucleo e pode reduzir a fluidez. No Beetle, ajuste a qualidade pelo menu do emulador.</div>
 <label for="controls">Controles</label>
 <select id="controls"><option value="football">Futebol &#8212; layout experimental</option><option value="original">PS1 &#8212; layout original</option></select>
 <button class="launch" id="launch" disabled>JOGAR</button>
 <p id="status" role="status"></p>
 </div>
-<p class="note">V0.1.1 &#8226; Usa <a href="https://emulatorjs.org/" target="_blank" rel="noopener">EmulatorJS</a> e seus n&#250;cleos PS1. N&#227;o inclui jogos nem BIOS. Os arquivos selecionados ficam no navegador e n&#227;o s&#227;o enviados a um servidor. O n&#250;cleo &#233; carregado do CDN oficial; internet necess&#225;ria no carregamento.</p>
+<p class="note">V0.3 &#8226; Usa <a href="https://emulatorjs.org/" target="_blank" rel="noopener">EmulatorJS</a> e seus n&#250;cleos PS1. N&#227;o inclui jogos nem BIOS. Os arquivos selecionados ficam no navegador e n&#227;o s&#227;o enviados a um servidor. O n&#250;cleo &#233; carregado do CDN oficial; internet necess&#225;ria no carregamento.</p>
 </main>
 <section id="session">
 <div id="bar"><span id="sessionStatus">Inicializando...</span><button id="full">Expandir</button><button id="exit">Sair</button></div>
@@ -84,10 +87,10 @@ function footballLayout(){
  btn("CHUTAR \u25a1","shoot","right",0,40,1),
  btn("CRUZAR \u25cb","cross","right",80,40,8),
  btn("PASSE \u00d7","pass","right",40,80,0),
- btn("TROCAR L1","change","top",0,0,10),
- {type:"button",text:"CORRER R1",id:"run",location:"top",right:0,top:0,input_value:11,fontSize:10,bold:true},
- {type:"button",text:"L2",id:"l2",location:"left",left:0,top:0,input_value:12,fontSize:12},
- {type:"button",text:"R2",id:"r2",location:"right",left:0,top:125,input_value:13,fontSize:12},
+ {type:"button",text:"TROCAR",id:"change",location:"left",left:3,top:-100,block:true,input_value:10,fontSize:11},
+ {type:"button",text:"CORRER",id:"run",location:"right",right:3,top:-100,block:true,input_value:11,fontSize:11},
+ {type:"button",text:"L2",id:"l2",location:"left",left:3,top:-140,block:true,input_value:12,fontSize:11},
+ {type:"button",text:"R2",id:"r2",location:"right",right:3,top:-140,block:true,input_value:13,fontSize:11},
  {type:"button",text:"PAUSA",id:"start",location:"center",left:60,fontSize:11,block:true,input_value:3},
  {type:"button",text:"SELECT",id:"select",location:"center",left:-5,fontSize:11,block:true,input_value:2}
  ];
@@ -115,6 +118,9 @@ $("launch").onclick=()=>{
  window.EJS_alignStartButton="center";
  window.EJS_startOnLoaded=false;
  window.EJS_threads=false;
+ window.EJS_defaultOptions={vsync:"disabled",fps:"show"};
+ if(window.EJS_core==="pcsx_rearmed"){window.EJS_defaultOptions.pcsx_rearmed_neon_enhancement_enable=$("quality").value==="enhanced"?"enabled":"disabled";}
+
  if($("controls").value==="football")window.EJS_VirtualGamepadSettings=footballLayout();
  window.EJS_onGameStart=()=>{$("sessionStatus").textContent=rom.name+" \u2022 "+window.EJS_core};
  const script=document.createElement("script");
@@ -136,3 +142,4 @@ window.addEventListener("pagehide",()=>urls.forEach(u=>URL.revokeObjectURL(u)));
 </script>
 </body>
 </html>
+
