@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#091710">
+<title>STANLEY FOOTBALL PSX</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:#091710;color:#f2f7f3;font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+body{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+header{padding:24px 20px 16px;border-bottom:1px solid #294739}
+.brand{font-weight:900;font-size:20px;letter-spacing:.08em;color:#a9ff74}
+main{width:min(100%,760px);margin:auto;padding:24px 20px}
+h1{font-size:clamp(30px,6vw,48px);line-height:1.03;margin:12px 0}
+p{color:#b4c8bf;line-height:1.5}
+.card{border:1px solid #325044;background:#12251c;border-radius:20px;padding:20px}
+label{display:block;font-size:14px;font-weight:700;margin:15px 0 8px}
+select,input,button{font:inherit}
+select,input[type=file]{display:block;width:100%;padding:12px;border-radius:12px;border:1px solid #456354;background:#091710;color:white;min-width:0}
+button{cursor:pointer;border:0;border-radius:12px;font-weight:800;padding:14px}
+.launch{width:100%;margin-top:20px;background:#a9ff74;color:#10200a}
+button:disabled{opacity:.5;cursor:default}
+.note{font-size:12px;color:#9bb0a5}
+#status{font-size:14px;min-height:22px}
+#session{display:none;position:fixed;inset:0;background:#000;overflow:hidden}
+#session.active{display:flex;flex-direction:column}
+#bar{flex:0 0 auto;display:flex;align-items:center;gap:8px;background:#101a15;padding:calc(env(safe-area-inset-top) + 4px) calc(env(safe-area-inset-right) + 8px) 4px calc(env(safe-area-inset-left) + 8px);min-height:36px}
+#bar span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+#bar button{padding:7px 10px;background:#294b38;color:white;font-size:12px}
+#game{position:relative;flex:1;min-height:0;width:100%;overflow:hidden;touch-action:none}
+#rotation{display:none;background:#18352a;color:#d8f8e5;padding:5px;text-align:center;font-size:11px}
+@media(orientation:portrait){#rotation{display:block}}
+@media(orientation:landscape) and (max-height:500px){#bar{min-height:30px}#bar button{padding:5px 8px}header{padding:12px 20px}}
+a{color:#a9ff74}
+</style>
+</head>
+<body>
+<header><div class="brand">STANLEY FOOTBALL <small>PSX</small></div></header>
+<main id="home">
+<h1>Seu futebol.<br>Seu controle.</h1>
+<p>Importe uma cÃ³pia autorizada de um jogo de PlayStation para jogar localmente no navegador.</p>
+<div class="card">
+<label for="rom">Arquivo do jogo</label>
+<input id="rom" type="file" accept=".chd,.pbp,.iso,.bin,.zip">
+<div class="note" id="romInfo">Para jogos BIN/CUE, use um ZIP contendo os arquivos correspondentes. CHD e PBP dependem do nÃºcleo.</div>
+<label for="bios">BIOS do seu console (BIN)</label>
+<input id="bios" type="file" accept=".bin">
+<div class="note">Use uma BIOS obtida do seu prÃ³prio console. NecessÃ¡ria para alguns jogos/nÃºcleos.</div>
+<label for="core">NÃºcleo de emulaÃ§Ã£o</label>
+<select id="core"><option value="pcsx_rearmed">PCSX-ReARMed â teste de desempenho</option><option value="mednafen_psx_hw">Beetle PSX HW â teste de opÃ§Ãµes grÃ¡ficas</option></select>
+<label for="controls">Controles</label>
+<select id="controls"><option value="football">Futebol â layout experimental</option><option value="original">PS1 â layout original</option></select>
+<button class="launch" id="launch" disabled>JOGAR</button>
+<p id="status" role="status"></p>
+</div>
+<p class="note">V0.1 â¢ Usa <a href="https://emulatorjs.org/" target="_blank" rel="noopener">EmulatorJS</a> e seus nÃºcleos PS1. NÃ£o inclui jogos nem BIOS. Os arquivos selecionados ficam no navegador e nÃ£o sÃ£o enviados a um servidor. O nÃºcleo Ã© carregado do CDN oficial; internet necessÃ¡ria no carregamento.</p>
+</main>
+<section id="session">
+<div id="bar"><span id="sessionStatus">Inicializando...</span><button id="full">Expandir</button><button id="exit">Sair</button></div>
+<div id="rotation">Gire o iPhone para jogar na horizontal.</div>
+<div id="game"></div>
+</section>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const cdn = "https://cdn.emulatorjs.org/stable/data/";
+let started = false, urls = [];
+const mb = bytes => (bytes/1048576).toFixed(1)+" MB";
+const allowed = /\.(chd|pbp|iso|bin|zip)$/i;
+$("rom").addEventListener("change",()=>{
+ const f=$("rom").files[0];
+ $("launch").disabled=!f||!allowed.test(f.name);
+ $("status").textContent=f&&!allowed.test(f.name)?"Formato nÃ£o aceito. Selecione um jogo PS1.":"";
+ if(f) $("romInfo").textContent=f.name+" â¢ "+mb(f.size);
+});
+function btn(text,id,location,left,top,input_value){
+ return {type:"button",text,id,location,left,top,input_value,fontSize:10,bold:true};
+}
+function footballLayout(){
+ return [
+ {type:"zone",location:"left",left:"50%",top:"50%",joystickInput:false,inputValues:[4,5,6,7],color:"#a9ff74"},
+ btn("ENFIAR â³","through","right",40,0,9),
+ btn("CHUTAR â¡","shoot","right",0,40,1),
+ btn("CRUZAR â","cross","right",80,40,8),
+ btn("PASSE Ã","pass","right",40,80,0),
+ btn("TROCAR L1","change","top",0,0,10),
+ {type:"button",text:"CORRER R1",id:"run",location:"top",right:0,top:0,input_value:11,fontSize:10,bold:true},
+ {type:"button",text:"L2",id:"l2",location:"left",left:0,top:0,input_value:12,fontSize:12},
+ {type:"button",text:"R2",id:"r2",location:"right",left:0,top:125,input_value:13,fontSize:12},
+ {type:"button",text:"PAUSA",id:"start",location:"center",left:60,fontSize:11,block:true,input_value:3},
+ {type:"button",text:"SELECT",id:"select",location:"center",left:-5,fontSize:11,block:true,input_value:2}
+ ];
+}
+$("launch").onclick=()=>{
+ if(started)return;
+ const rom=$("rom").files[0], bios=$("bios").files[0];
+ if(!rom||!allowed.test(rom.name))return;
+ if(bios&&!/\.bin$/i.test(bios.name)){ $("status").textContent="BIOS precisa ser um arquivo BIN.";return;}
+ if($("core").value==="mednafen_psx_hw"&&!bios){$("status").textContent="Selecione a BIOS do seu console para testar Beetle PSX HW.";return;}
+ started=true;
+ $("launch").disabled=true;
+ $("home").hidden=true;
+ $("session").classList.add("active");
+ $("sessionStatus").textContent="Carregando "+rom.name;
+ const localUrl=file=>{const u=URL.createObjectURL(file);urls.push(u);return u};
+ window.EJS_player="#game";
+ window.EJS_core=$("core").value;
+ window.EJS_pathtodata=cdn;
+ window.EJS_gameUrl=localUrl(rom);
+ window.EJS_gameName=rom.name;
+ window.EJS_biosUrl=bios?localUrl(bios):"";
+ window.EJS_color="#a9ff74";
+ window.EJS_backgroundColor="#07100a";
+ window.EJS_alignStartButton="center";
+ window.EJS_startOnLoaded=false;
+ window.EJS_threads=false;
+ if($("controls").value==="football")window.EJS_VirtualGamepadSettings=footballLayout();
+ window.EJS_onGameStart=()=>{$("sessionStatus").textContent=rom.name+" â¢ "+window.EJS_core};
+ const script=document.createElement("script");
+ script.src=cdn+"loader.js";
+ script.onerror=()=>{$("sessionStatus").textContent="Erro ao carregar o nÃºcleo. Verifique a conexÃ£o e tente novamente."};
+ document.body.appendChild(script);
+};
+$("exit").onclick=()=>{if(confirm("Voltar? Salve sua partida antes de sair."))location.reload()};
+$("full").onclick=async()=>{
+ const el=$("session");
+ try{
+  if(document.fullscreenElement){await document.exitFullscreen();return;}
+  if(el.requestFullscreen){await el.requestFullscreen();return;}
+  if(el.webkitRequestFullscreen){el.webkitRequestFullscreen();return;}
+ }catch(e){}
+ $("sessionStatus").textContent="Tela expandida no limite do Safari. Gire o iPhone.";
+};
+window.addEventListener("pagehide",()=>urls.forEach(u=>URL.revokeObjectURL(u)));
+</script>
+</body>
+</html>
