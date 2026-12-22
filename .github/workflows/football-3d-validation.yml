@@ -1,0 +1,70 @@
+name: Football 3D - validação do motor original
+
+on:
+  push:
+    branches: [football-3d]
+    paths:
+      - '.github/workflows/football-3d-validation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-engine:
+    name: Motor C++ original (Linux)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - name: Obter código original
+        run: git clone --depth 1 --branch v2.10.2 https://github.com/google-research/football.git upstream
+      - name: Instalar dependências
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential ninja-build libgl1-mesa-dev libegl1-mesa-dev libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsdl2-gfx-dev libboost-all-dev python3-dev
+      - name: Configurar CMake
+        run: cmake -S upstream/third_party/gfootball_engine -B build-native -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython_ROOT_DIR=/usr -DPython_FIND_STRATEGY=LOCATION
+      - name: Compilar motor original
+        run: cmake --build build-native --parallel 2
+      - name: Confirmar biblioteca
+        run: |
+          test -s build-native/libgame.so
+          file build-native/libgame.so
+          echo 'Motor nativo compilado. Isto não é uma compilação para navegador.' >> "$GITHUB_STEP_SUMMARY"
+
+  wasm-math:
+    name: WebAssembly - módulo matemático original
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Obter código original
+        run: git clone --depth 1 --branch v2.10.2 https://github.com/google-research/football.git upstream
+      - name: Instalar Emscripten
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y emscripten nodejs
+      - name: Compilar teste com código C++ original
+        run: |
+          mkdir -p wasm-probe
+          cat > wasm-probe/main.cpp <<'CPP'
+          #include <cmath>
+          #include <cstdio>
+          #include "base/math/vector3.hpp"
+          int main() {
+            blunted::Vector3 a(3.0f, 4.0f, 0.0f);
+            blunted::Vector3 b(2.0f, 0.0f, 0.0f);
+            float length = a.GetLength();
+            float dot = a.GetDotProduct(b);
+            std::printf("GRF vector length=%f dot=%f\n", length, dot);
+            return (std::fabs(length - 5.0f) < 0.0001f && std::fabs(dot - 6.0f) < 0.0001f) ? 0 : 1;
+          }
+          CPP
+          SRC=upstream/third_party/gfootball_engine/src
+          em++ -std=c++14 -O2 -ffunction-sections -fdata-sections -I"$SRC" \
+            wasm-probe/main.cpp "$SRC/base/math/vector3.cpp" \
+            -Wl,--gc-sections -sENVIRONMENT=node -sEXIT_RUNTIME=1 -o wasm-probe/probe.js
+      - name: Executar teste WASM
+        run: |
+          test -s wasm-probe/probe.wasm
+          node --no-experimental-fetch wasm-probe/probe.js
+          echo 'Teste matemático do código original em WASM aprovado; não valida partidas, IA nem renderização.' >> "$GITHUB_STEP_SUMMARY"
