@@ -1,0 +1,186 @@
+name: Football 3D - ponte C++ independente
+
+on:
+  push:
+    branches: [football-3d]
+    paths:
+      - '.github/workflows/football-3d-bridge.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bridge:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    env:
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+    steps:
+      - name: Obter motor original
+        run: git clone --depth 1 --branch v2.10.2 https://github.com/google-research/football.git upstream
+      - name: Instalar dependências C++
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential ninja-build libgl1-mesa-dev libegl1-mesa-dev libsdl2-dev libsdl2-image-dev libsdl2-ttf-dev libsdl2-gfx-dev libboost-thread-dev libboost-system-dev libboost-filesystem-dev libboost-dev
+      - name: Criar interface C sem Boost.Python
+        working-directory: upstream/third_party/gfootball_engine
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('CMakeLists.txt')
+          s = p.read_text()
+          begin = s.index('if(UNIX)\n  if (${CMAKE_VERSION}')
+          end = s.index('FIND_PACKAGE(Boost REQUIRED', begin)
+          s = s[:begin] + s[end:]
+          s = s.replace(' ${BOOST_PYTHON_VERSION}', '')
+          s = s.replace(' Boost::${BOOST_PYTHON_VERSION}', '')
+          s = s.replace('${Python_LIBRARIES} ', '')
+          assert 'BOOST_PYTHON_VERSION' not in s
+          assert 'Python_LIBRARIES' not in s
+          s += '\nadd_executable(stanley_smoke stanley_smoke.cpp)\ntarget_link_libraries(stanley_smoke game)\n'
+          p.write_text(s)
+          p = Path('sources.cmake')
+          s = p.read_text()
+          assert 'ai.cpp' in s
+          s = s.replace('  ai.cpp\n', '  stanley_bridge.cpp\n')
+          s = s.replace('  ai.hpp\n', '')
+          p.write_text(s)
+          PY
+          cat > stanley_bridge.cpp <<'CPP'
+          #include "src/game_env.hpp"
+          #include <cmath>
+          #include <cstdlib>
+          #include <exception>
+          #include <cstdio>
+
+          static GameEnv* engine = nullptr;
+
+          // API original do Stanley: campos estáveis para futura exportação WASM.
+          // 54 floats: 44 coordenadas dos atletas, bola xyz, posse, dono,
+          // atleta controlado, placar esquerda/direita, modo e tick.
+          extern "C" int stanley_init(unsigned seed) {
+            if (engine) return -1;
+            try {
+              engine = new GameEnv();
+              engine->game_config.render = false;
+              engine->game_config.physics_steps_per_frame = 10;
+              engine->start_game();
+              engine->state = game_running;
+              auto scenario = ScenarioConfig::make();
+              scenario->left_agents = 1;
+              scenario->right_agents = 0;
+              scenario->real_time = false;
+              scenario->game_engine_random_seed = seed;
+              scenario->game_duration = 3000;
+              scenario->ball_position.Set(0, 0, 0);
+              // Formação 4-3-3 de teste, em coordenadas locais de cada equipe.
+              const float xy[11][2] = {
+                {-0.97f,0}, {-0.50f,-0.25f}, {-0.57f,-0.09f},
+                {-0.57f,0.09f}, {-0.50f,0.25f}, {-0.33f,0},
+                {-0.23f,-0.15f}, {-0.23f,0.15f}, {-0.08f,-0.27f},
+                {-0.01f,0.01f}, {-0.08f,0.27f}
+              };
+              const e_PlayerRole roles[11] = {
+                e_PlayerRole_GK,e_PlayerRole_LB,e_PlayerRole_CB,e_PlayerRole_CB,
+                e_PlayerRole_RB,e_PlayerRole_DM,e_PlayerRole_CM,e_PlayerRole_CM,
+                e_PlayerRole_LM,e_PlayerRole_CF,e_PlayerRole_RM
+              };
+              for (int i=0; i<11; ++i) {
+                scenario->left_team.emplace_back(xy[i][0],xy[i][1],roles[i],false,true);
+                const float rx = i==9 ? -0.09f : xy[i][0];
+                scenario->right_team.emplace_back(rx,xy[i][1],roles[i],false,true);
+              }
+              engine->reset(*scenario, false);
+              for(int i=0; i<200; ++i) {
+                ContextHolder ctx(engine);
+                if (engine->get_info().is_in_play) return 0;
+                engine->action(game_builtin_ai,true,0);
+                engine->step();
+              }
+              return -2;
+            } catch(const std::exception& e) {
+              std::fprintf(stderr,"init: %s\n",e.what());
+              return -3;
+            }
+          }
+
+          extern "C" int stanley_step(int action) {
+            if(!engine || action<0 || action>32) return -1;
+            ContextHolder ctx(engine);
+            engine->action(action,true,0);
+            engine->step();
+            return 0;
+          }
+
+          extern "C" int stanley_observe(float* out, int count) {
+            if(!engine || !out || count<54) return -1;
+            ContextHolder ctx(engine);
+            SharedInfo info=engine->get_info();
+            if(info.left_team.size()!=11 || info.right_team.size()!=11) return -2;
+            int n=0;
+            for(const auto& p:info.left_team) {
+              out[n++]=p.player_position.env_coord(0);
+              out[n++]=p.player_position.env_coord(1);
+            }
+            for(const auto& p:info.right_team) {
+              out[n++]=p.player_position.env_coord(0);
+              out[n++]=p.player_position.env_coord(1);
+            }
+            for(int i=0;i<3;++i) out[n++]=info.ball_position.env_coord(i);
+            out[n++]=info.ball_owned_team;
+            out[n++]=info.ball_owned_player;
+            out[n++]=info.left_controllers.empty() ? -1 : info.left_controllers[0].controlled_player;
+            out[n++]=info.left_goals;
+            out[n++]=info.right_goals;
+            out[n++]=int(info.game_mode);
+            out[n++]=info.step;
+            for(int i=0;i<n;++i) if(!std::isfinite(out[i])) return -3;
+            return n;
+          }
+          CPP
+          cat > stanley_smoke.cpp <<'CPP'
+          #include <cstdio>
+          #include <cmath>
+          extern "C" int stanley_init(unsigned);
+          extern "C" int stanley_step(int);
+          extern "C" int stanley_observe(float*, int);
+          int main() {
+            int rc=stanley_init(42);
+            if(rc!=0) { std::fprintf(stderr,"init failed: %d\n",rc); return 1; }
+            float first[54], state[54];
+            if(stanley_observe(first,54)!=54) return 2;
+            int changes=0, previous=int(first[47]);
+            bool ballMoved=false, playerMoved=false;
+            for(int i=0;i<600;++i) {
+              if(stanley_step(32)!=0 || stanley_observe(state,54)!=54) return 3;
+              if(int(state[47]) < -1 || int(state[47]) > 1) return 4;
+              if(int(state[47])!=previous) ++changes;
+              previous=int(state[47]);
+              for(int k=44;k<47;++k) ballMoved |= std::fabs(state[k]-first[k])>0.0001f;
+              for(int k=0;k<44;++k) playerMoved |= std::fabs(state[k]-first[k])>0.0001f;
+            }
+            std::printf("C ABI: 22 players, 600 steps, %d possession changes\n",changes);
+            std::printf("Score: %.0f x %.0f\n",state[50],state[51]);
+            if(!ballMoved || !playerMoved) return 5;
+            return 0;
+          }
+          CPP
+      - name: Compilar motor e ponte independente
+        run: |
+          cmake -S upstream/third_party/gfootball_engine -B build-bridge -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-bridge --parallel 2
+          test -s build-bridge/libgame.so
+          test -x build-bridge/stanley_smoke
+          if ldd build-bridge/libgame.so | grep -Ei 'libpython|libboost_python'; then
+            echo "Dependência Python ainda presente"; exit 1
+          fi
+          nm -D build-bridge/libgame.so | grep -E 'stanley_(init|step|observe)'
+      - name: Executar 600 passos diretamente em C++
+        run: |
+          export GFOOTBALL_DATA_DIR="$PWD/upstream/third_party/gfootball_engine/data"
+          export GFOOTBALL_FONT="$PWD/upstream/third_party/fonts/AlegreyaSansSC-ExtraBold.ttf"
+          test -d "$GFOOTBALL_DATA_DIR"
+          ./build-bridge/stanley_smoke
+          echo "Motor nativo acessado por interface C independente do Python; ainda não é WebAssembly." >> "$GITHUB_STEP_SUMMARY"
