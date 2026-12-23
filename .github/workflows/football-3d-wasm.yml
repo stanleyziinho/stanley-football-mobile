@@ -1,0 +1,159 @@
+name: Football 3D - portar motor completo para WASM
+
+on:
+  push:
+    branches: [football-3d]
+    paths:
+      - '.github/workflows/football-3d-wasm.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wasm-engine:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 50
+    steps:
+      - name: Obter projeto Stanley
+        uses: actions/checkout@v4
+      - name: Obter motor e toolchain
+        run: |
+          git clone --depth 1 --branch v2.10.2 https://github.com/google-research/football.git upstream
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git emsdk
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libboost-dev python3-yaml
+          ./emsdk/emsdk install 3.1.64
+          ./emsdk/emsdk activate 3.1.64
+      - name: Reutilizar ponte C++ já validada
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import yaml, subprocess
+          from pathlib import Path
+          w = yaml.safe_load(Path('.github/workflows/football-3d-bridge.yml').read_text())
+          step = next(s for s in w['jobs']['bridge']['steps'] if s['name'] == 'Criar interface C sem Boost.Python')
+          subprocess.run(['bash','-eu','-c',step['run']], cwd='upstream/third_party/gfootball_engine', check=True)
+          PY
+      - name: Adaptar plataforma headless
+        working-directory: upstream/third_party/gfootball_engine
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          # O motor já possui MockRenderer3D: usamos essa implementação upstream
+          # e removemos apenas o renderizador OpenGL de desktop.
+          p=Path('src/systems/graphics/graphics_system.cpp')
+          s=p.read_text()
+          s,n=re.subn(r'if\s*\(render\)\s*\{\s*renderer3DTask\s*=\s*new OpenGLRenderer3D\(\);\s*\}\s*else\s*\{\s*renderer3DTask\s*=\s*new MockRenderer3D\(\);\s*\}', 'renderer3DTask = new MockRenderer3D();', s)
+          assert n==1
+          p.write_text(s)
+          # Substituir filesystem e notificação de fila por APIs C++17,
+          # evitando bibliotecas binárias Boost construídas para Linux.
+          for p in Path('src').rglob('*'):
+              if p.suffix not in ('.h','.hpp','.cpp','.cc') or p.name=='opengl_renderer3d.cpp':
+                  continue
+              s=p.read_text()
+              t=re.sub(r'(#include\s+[<"])boost/filesystem(?:/[^>"]+)?\.hpp[>"]', '#include <filesystem>',s)
+              t=t.replace('boost::filesystem','std::filesystem')
+              if 'std::filesystem' in t and '#include <filesystem>' not in t:
+                  t='#include <filesystem>\n'+t
+              t=t.replace('#include <boost/thread/condition.hpp>', '#include <condition_variable>')
+              t=t.replace('boost::condition messageNotification;', 'std::condition_variable messageNotification;')
+              t=t.replace('rendering/opengl_renderer3d.hpp','rendering/interface_renderer3d.hpp')
+              if t!=s:
+                  p.write_text(t)
+          # execinfo/backtrace de Linux não é necessário na execução browser.
+          Path('src/cmake/backtrace.cpp').write_text('void print_stacktrace() {}\nvoid install_stacktrace() {}\n')
+          # Diretórios virtuais dentro do pacote Emscripten.
+          p=Path('stanley_bridge.cpp')
+          s=p.read_text().replace('engine = new GameEnv();', 'setenv("GFOOTBALL_DATA_DIR","/data",1);\n              setenv("GFOOTBALL_FONT","/font.ttf",1);\n              engine = new GameEnv();')
+          assert 'setenv("GFOOTBALL_DATA_DIR"' in s
+          p.write_text(s)
+          PY
+          mkdir -p wasm-headers
+          ln -s /usr/include/boost wasm-headers/boost
+          cat > CMakeLists.txt <<'CMAKE'
+          cmake_minimum_required(VERSION 3.16)
+          project(StanleyFootballWasm LANGUAGES C CXX)
+          set(CMAKE_CXX_STANDARD 17)
+          set(CMAKE_CXX_STANDARD_REQUIRED ON)
+          include(sources.cmake)
+          set(ENGINE
+            ${BASE_SOURCES} ${SYSTEMS_GRAPHICS_SOURCES}
+            ${LOADERS_SOURCES} ${TYPES_SOURCES} ${SCENE_SOURCES}
+            ${UTILS_SOURCES} ${UTILS_GUI2_SOURCES}
+            ${BLUNTED_CORE_SOURCES} ${GAME_SOURCES} ${MENU_SOURCES}
+            ${DATA_SOURCES} ${CORE_SOURCES} ${AI_HEADERS} ${AI_SOURCES}
+          )
+          list(FILTER ENGINE INCLUDE REGEX "\\.(cpp|cc|c)$")
+          list(FILTER ENGINE EXCLUDE REGEX "opengl_renderer3d\\.cpp$")
+          list(REMOVE_DUPLICATES ENGINE)
+          add_executable(stanley ${ENGINE})
+          set_target_properties(stanley PROPERTIES SUFFIX ".js")
+          target_include_directories(stanley PRIVATE src src/cmake wasm-headers)
+          set(PORTS -sUSE_SDL=2 -sUSE_SDL_IMAGE=2 -sUSE_SDL_TTF=2 "-sSDL2_IMAGE_FORMATS=[\"png\",\"jpg\"]")
+          target_compile_options(stanley PRIVATE ${PORTS} -O2 -fexceptions)
+          target_link_options(stanley PRIVATE ${PORTS} -O2 -fexceptions
+            --no-entry -sMODULARIZE=1 -sEXPORT_NAME=StanleyEngine
+            -sENVIRONMENT=web,node -sALLOW_MEMORY_GROWTH=1
+            -sINITIAL_MEMORY=67108864 -sMAXIMUM_MEMORY=536870912
+            -sSTACK_SIZE=2097152
+            "-sEXPORTED_FUNCTIONS=['_stanley_init','_stanley_step','_stanley_observe','_malloc','_free']"
+            --preload-file "${CMAKE_CURRENT_SOURCE_DIR}/data@/data"
+            --preload-file "${CMAKE_CURRENT_SOURCE_DIR}/../fonts/AlegreyaSansSC-ExtraBold.ttf@/font.ttf"
+          )
+          CMAKE
+      - name: Compilar o motor completo em WebAssembly
+        run: |
+          source emsdk/emsdk_env.sh
+          em++ --version
+          emcmake cmake -S upstream/third_party/gfootball_engine -B build-wasm -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-wasm --parallel 2
+          test -s build-wasm/stanley.wasm
+          test -s build-wasm/stanley.js
+          test -s build-wasm/stanley.data
+          du -h build-wasm/stanley.*
+      - name: Executar 600 passos reais em WebAssembly
+        working-directory: build-wasm
+        run: |
+          cat > smoke.cjs <<'JS'
+          const create = require('./stanley.js');
+          (async () => {
+            const m = await create();
+            const t = Date.now();
+            const init = m._stanley_init(42);
+            if (init !== 0) throw new Error('init failed: '+init);
+            const ptr = m._malloc(54*4);
+            function read() {
+              if (m._stanley_observe(ptr, 54)!==54) throw new Error('observe failed');
+              const a = Array.from(m.HEAPF32.subarray(ptr/4,ptr/4+54));
+              if (!a.every(Number.isFinite)) throw new Error('bad observation');
+              return a;
+            }
+            const start=read();
+            let possession=start[47], transitions=0, moved=false, ball=false;
+            for(let i=0;i<600;i++){
+              if(m._stanley_step(32)!==0) throw new Error('step failed');
+              const a=read();
+              if(![-1,0,1].includes(a[47])) throw new Error('invalid owner');
+              if(a[47]!==possession) transitions++;
+              possession=a[47];
+              moved ||= a.slice(0,44).some((x,j)=>Math.abs(x-start[j])>1e-4);
+              ball ||= a.slice(44,47).some((x,j)=>Math.abs(x-start[j+44])>1e-4);
+            }
+            if(!moved || !ball) throw new Error('simulation did not move');
+            console.log('WASM REAL: 22 players, 600 steps, '+transitions+' possession changes');
+            console.log('Execution ms:',Date.now()-t);
+            m._free(ptr);
+          })().catch(e=>{console.error(e);process.exitCode=1;});
+          JS
+          node --no-experimental-fetch smoke.cjs
+      - name: Disponibilizar motor WASM validado
+        uses: actions/upload-artifact@v4
+        with:
+          name: stanley-football-wasm
+          path: |
+            build-wasm/stanley.js
+            build-wasm/stanley.wasm
+            build-wasm/stanley.data
+          if-no-files-found: error
